@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exact vector path from Telegram-iOS 13.5 Item List/DisclosureArrow.imageset/ic_open.pdf (24x24 pt). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M13.58579 12L9.292893 16.292893C8.902369 16.683418 8.902369 17.316582 9.292893 17.707107C9.683418 18.097631 10.31658 18.097631 10.70711 17.70711L15.70711 12.70711C16.09763 12.31658 16.09763 11.68342 15.70711 11.29289L10.70711 6.29289C10.31658 5.90237 9.683418 5.90237 9.292893 6.29289C8.902369 6.68342 8.902369 7.31658 9.292893 7.70711Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

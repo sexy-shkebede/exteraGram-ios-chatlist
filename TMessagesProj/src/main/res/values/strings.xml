@@ -11680,4 +11680,20 @@
     <string name="FpnvConsentSimSlot">SIM Slot</string>
     <string name="FpnvConsentSimSlotValue">SIM %1$d</string>
     <string name="FpnvConsentPhoneNumber">Phone Number</string>
+    <!-- Exact iOS 13.5 Localizable.strings for the phone-entry login screen -->
+    <string name="IosLoginPhoneTitle">Your Phone</string>
+    <string name="IosLoginNewNumber">New Number</string>
+    <string name="IosLoginPhoneAndCountryHelp">Please confirm your country code\nand enter your phone number.</string>
+    <string name="IosLoginContinue">Continue</string>
+    <string name="IosLoginSelectCountry">Country</string>
+    <string name="IosLoginPhonePlaceholder">Your phone number</string>
+    <string name="IosLoginPhoneNumberConfirmation">Is this the correct number?</string>
+    <string name="IosLoginEdit">Edit</string>
+    <string name="IosLoginYes">Yes</string>
+    <string name="IosLoginPrivacyContactsSync">Sync Contacts</string>
+    <string name="IosLoginAnonymousNumbers">Anonymous Numbers</string>
+    <string name="IosLoginPhoneNumberAlreadyAuthorized">This account is already logged in from this app.</string>
+    <string name="IosLoginPhoneNumberAlreadyAuthorizedSwitch">Switch</string>
+    <string name="IosLoginCommonOK">OK</string>
+    <string name="IosLoginPhoneWithPasskeySubtitle">Enter your phone number\nor log in using Passkey &gt;</string>
 </resources>

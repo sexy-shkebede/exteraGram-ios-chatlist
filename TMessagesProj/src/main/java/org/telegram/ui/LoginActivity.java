@@ -107,6 +107,10 @@ import com.android.billingclient.api.ProductDetails;
 import com.android.billingclient.api.Purchase;
 import com.android.billingclient.api.QueryProductDetailsParams;
 import com.exteragram.messenger.ExteraConfig;
+import com.exteragram.messenger.ios.login.AuthorizationSequencePhoneEntryController;
+import com.exteragram.messenger.ios.login.AuthorizationSequencePhoneEntryControllerNode;
+import com.exteragram.messenger.ios.login.PhoneInputNode;
+import com.exteragram.messenger.ios.login.PhoneNumbers;
 import com.exteragram.messenger.components.QrCodeLoginView;
 import com.exteragram.messenger.utils.AppUtils;
 import com.exteragram.messenger.utils.ui.FabUiHelper;
@@ -367,6 +371,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     private AlertDialog cancelDeleteProgressDialog;
 
     private SizeNotifierFrameLayout sizeNotifierFrameLayout;
+    private AuthorizationSequencePhoneEntryController iosPhoneController;
+    private boolean iosPhoneEntryShown;
     private Runnable keyboardHideCallback;
 
     private ImageView backButtonView;
@@ -642,6 +648,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             }
+
+            @Override
+            protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed, l, t, r, b);
+                layoutIosPhoneEntry();
+            }
         };
         sizeNotifierFrameLayout.setDelegate((keyboardHeight, isWidthGreater) -> {
             if (keyboardHeight > AndroidUtilities.dp(20) && isCustomKeyboardVisible()) {
@@ -651,6 +663,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 keyboardHideCallback.run();
                 keyboardHideCallback = null;
             }
+            layoutIosPhoneEntry();
         });
         fragmentView = sizeNotifierFrameLayout;
 
@@ -732,6 +745,19 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             views[a].setVisibility(a == 0 ? View.VISIBLE : View.GONE);
             final boolean needsTopMargin = a != VIEW_PAY;
             slideViewsContainer.addView(views[a], LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER, AndroidUtilities.isTablet() ? 26 : 18, needsTopMargin ? 30 : 0, AndroidUtilities.isTablet() ? 26 : 18, 0));
+        }
+
+        if (activityMode == MODE_LOGIN) {
+            int activatedAccounts = UserConfig.getActivatedAccountsCount();
+            String currentAccountPhone = null;
+            UserConfig currentConfig = UserConfig.getInstance(currentAccount);
+            if (currentConfig.isClientActivated() && currentConfig.getCurrentUser() != null) {
+                currentAccountPhone = currentConfig.getCurrentUser().phone;
+            }
+            iosPhoneController = new AuthorizationSequencePhoneEntryController(
+                    this, sizeNotifierFrameLayout, activatedAccounts > 0, currentAccountPhone,
+                    (PhoneView) views[VIEW_PHONE_INPUT]);
+            iosPhoneController.getNode().setVisibility(View.GONE);
         }
 
         Bundle savedInstanceState = activityMode == MODE_LOGIN ? loadCurrentState(newAccount, currentAccount) : null;
@@ -873,6 +899,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
         restoringState = false;
 
+        applyIosPhoneEntryPage();
         updateColors();
 
         if (isInCancelAccountDeletionMode()) {
@@ -1131,6 +1158,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (iosPhoneController != null && iosPhoneController.isConfirming()) {
+            if (invoked) {
+                iosPhoneController.dismissConfirmation();
+            }
+            return true;
+        }
         if (emailChangeIsSuggestion && currentViewNum == VIEW_ADD_EMAIL) {
             return false;
         }
@@ -1323,7 +1356,68 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         fragment.showDialog(builder.create());
     }
 
+    /** Shows/hides the iOS 13.5 phone-entry screen and its host chrome for the current page. */
+    private void applyIosPhoneEntryPage() {
+        if (iosPhoneController == null) {
+            return;
+        }
+        boolean onIosPage = activityMode == MODE_LOGIN && currentViewNum == VIEW_PHONE_INPUT;
+        if (onIosPage) {
+            proxyButtonView.setVisibility(View.GONE);
+            backButtonView.setVisibility(View.GONE);
+            floatingButton.setVisibility(View.GONE);
+            doneButtonVisible[DONE_TYPE_FLOATING] = false;
+            iosPhoneEntryShown = true;
+            iosPhoneController.setVisible(true);
+            layoutIosPhoneEntry();
+            // viewWillAppear -> controllerNode.activateInput(): focus the number field and raise the keyboard.
+            AndroidUtilities.runOnUIThread(() -> {
+                if (iosPhoneController != null && activityMode == MODE_LOGIN && currentViewNum == VIEW_PHONE_INPUT) {
+                    iosPhoneController.activateInput();
+                }
+            });
+        } else if (iosPhoneEntryShown) {
+            iosPhoneEntryShown = false;
+            iosPhoneController.onHide();
+            iosPhoneController.setVisible(false);
+        }
+    }
+
+    private void layoutIosPhoneEntry() {
+        if (iosPhoneController == null || sizeNotifierFrameLayout == null) {
+            return;
+        }
+        AuthorizationSequencePhoneEntryControllerNode node = iosPhoneController.getNode();
+        if (node.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        int width = sizeNotifierFrameLayout.getWidth();
+        int height = sizeNotifierFrameLayout.getHeight();
+        if (node.getWidth() > 0) {
+            width = node.getWidth();
+        }
+        if (node.getHeight() > 0) {
+            height = node.getHeight();
+        }
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        int topInset = AndroidUtilities.isTablet() ? 0 : AndroidUtilities.statusBarHeight;
+        int keyboardHeight = sizeNotifierFrameLayout.measureKeyboardHeight();
+        float bottomInset = Math.max(keyboardHeight, AndroidUtilities.navigationBarHeight);
+        float navigationBarHeightPx = topInset + AndroidUtilities.dpf2(56.0f);
+        node.containerLayoutUpdated(width, height, topInset, navigationBarHeightPx, bottomInset);
+    }
+
     private void showDoneButton(boolean show, boolean animated) {
+        if (show && activityMode == MODE_LOGIN && currentViewNum == VIEW_PHONE_INPUT && iosPhoneController != null) {
+            show = false;
+            animated = false;
+        }
+        showDoneButtonInternal(show, animated);
+    }
+
+    private void showDoneButtonInternal(final boolean show, final boolean animated) {
         boolean floating = currentDoneType == 0;
         if (doneButtonVisible[currentDoneType] == show) {
             return;
@@ -1483,6 +1577,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
 
         if (floating) {
+            if (iosPhoneController != null && activityMode == MODE_LOGIN && currentViewNum == VIEW_PHONE_INPUT) {
+                iosPhoneController.setInProgress(show);
+            }
             floatingButton.setProgressVisible(show, animated);
             return;
         }
@@ -1609,6 +1706,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             currentViewNum = page;
             backButtonView.setVisibility(newView.needBackButton() || newAccount ? View.VISIBLE : View.GONE);
             proxyButtonView.setVisibility(currentViewNum == VIEW_PHONE_INPUT ? View.VISIBLE : View.GONE);
+            applyIosPhoneEntryPage();
 
             newView.setParams(params, false);
             setParentActivityTitle(newView.getHeaderName());
@@ -1646,6 +1744,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             views[currentViewNum].setVisibility(View.GONE);
             views[currentViewNum].onHide();
             currentViewNum = page;
+            applyIosPhoneEntryPage();
             views[page].setParams(params, false);
             views[page].setVisibility(View.VISIBLE);
             setParentActivityTitle(views[page].getHeaderName());
@@ -1889,7 +1988,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     private TLRPC.TL_help_termsOfService currentTermsOfService;
 
-    public class PhoneView extends SlideView implements AdapterView.OnItemSelectedListener, NotificationCenter.NotificationCenterDelegate {
+    public class PhoneView extends SlideView implements AdapterView.OnItemSelectedListener, NotificationCenter.NotificationCenterDelegate, AuthorizationSequencePhoneEntryController.IosLoginHost {
         private AnimatedPhoneNumberEditText codeField;
         private AnimatedPhoneNumberEditText phoneField;
         private TextView titleView;
@@ -2026,16 +2125,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             countryOutlineView.setContentDescription(getString(R.string.Country));
             countryOutlineView.setOnFocusChangeListener((v, hasFocus) -> countryOutlineView.animateSelection(hasFocus ? 1 : 0));
             addView(countryOutlineView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, 58, 16, 24, 16, 14));
-            countryOutlineView.setOnClickListener(view -> {
-                CountrySelectActivity fragment = new CountrySelectActivity(true, countriesArray);
-                fragment.setCountrySelectActivityDelegate((country) -> {
-                    selectCountry(country);
-                    AndroidUtilities.runOnUIThread(() -> showKeyboard(phoneField), 300);
-                    phoneField.requestFocus();
-                    phoneField.setSelection(phoneField.length());
-                });
-                presentFragment(fragment);
-            });
+            countryOutlineView.setOnClickListener(view -> openCountrySelect());
 
             LinearLayout linearLayout = new LinearLayout(context);
             linearLayout.setOrientation(HORIZONTAL);
@@ -2526,6 +2616,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
 
             loadCountries();
+
+            if (activityMode == MODE_LOGIN) {
+                // The iOS 13.5 phone-entry controller renders this page; the Android views above stay only as
+                // the data/formatting backing for the auth flow and are never shown.
+                for (int i = 0; i < getChildCount(); i++) {
+                    getChildAt(i).setVisibility(View.GONE);
+                }
+            }
         }
 
         private void loadCountries() {
@@ -2669,7 +2767,84 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         @Override
         public boolean hasCustomKeyboard() {
-            return true;
+            return activityMode != MODE_LOGIN;
+        }
+
+        @Override
+        public void loginWithNumber(String number, boolean syncContacts) {
+            if (getParentActivity() == null || nextPressed || isRequestingFirebaseSms) {
+                return;
+            }
+            AuthorizationSequencePhoneEntryControllerNode node = iosPhoneController.getNode();
+            PhoneInputNode.CountryNameAndNumber cn = node.getCodeAndNumber();
+            String code = cn.code != null ? String.valueOf(cn.code) : PhoneNumbers.removePlus(node.getFormattedCode());
+            String national = cn.number != null ? cn.number : "";
+            LoginActivity.this.syncContacts = syncContacts;
+            if (syncContactsBox != null) {
+                syncContactsBox.setChecked(syncContacts, false);
+            }
+            ignoreOnTextChange = true;
+            codeField.setText(code);
+            ignoreOnTextChange = false;
+            ignoreOnPhoneChange = true;
+            phoneField.setText(national);
+            phoneField.setSelection(phoneField.length());
+            ignoreOnPhoneChange = false;
+            List<CountrySelectActivity.Country> list = codesMap.get(code);
+            if (list != null && !list.isEmpty()) {
+                CountrySelectActivity.Country found = null;
+                if (cn.countryName != null) {
+                    for (CountrySelectActivity.Country c : list) {
+                        if (Objects.equals(c.shortname, cn.countryName)) {
+                            found = c;
+                            break;
+                        }
+                    }
+                }
+                currentCountry = found != null ? found : list.get(list.size() - 1);
+            }
+            confirmedNumber = true;
+            androidOnNextPressed(null);
+        }
+
+        @Override
+        public void selectCountryCode() {
+            openCountrySelect();
+        }
+
+        private void openCountrySelect() {
+            CountrySelectActivity fragment = new CountrySelectActivity(true, countriesArray);
+            fragment.setCountrySelectActivityDelegate((country) -> {
+                selectCountry(country);
+            });
+            presentFragment(fragment);
+        }
+
+        @Override
+        public void switchToAccount(int account) {
+            if (getParentActivity() instanceof LaunchActivity) {
+                ((LaunchActivity) getParentActivity()).switchToAccount(account, true);
+            }
+        }
+
+        @Override
+        public void back() {
+            if (getParentActivity() != null) {
+                finishFragment();
+            }
+        }
+
+        @Override
+        public void debugAction() {
+            if (getParentActivity() != null) {
+                AndroidUtilities.hideKeyboard(fragmentView);
+            }
+            showDebugMenu();
+        }
+
+        @Override
+        public void layoutIosPhoneEntry() {
+            LoginActivity.this.layoutIosPhoneEntry();
         }
 
         @Override
@@ -2694,6 +2869,23 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             ignoreOnTextChange = false;
 
             MessagesController.getGlobalMainSettings().edit().putString("phone_code_last_matched_" + country.code, country.shortname).apply();
+
+            if (activityMode == MODE_LOGIN && iosPhoneController != null) {
+                int countryCode;
+                try {
+                    countryCode = Integer.parseInt(PhoneNumbers.removePlus(code));
+                } catch (Exception e) {
+                    countryCode = 1;
+                }
+                PhoneInputNode.CountryNameAndNumber cn = iosPhoneController.getNode().getCodeAndNumber();
+                // iOS passes the country ISO id (country.shortname) as countryName and the national number.
+                iosPhoneController.updateData(countryCode, country.shortname, cn.number != null ? cn.number : "");
+                iosPhoneController.activateInput();
+            } else {
+                AndroidUtilities.runOnUIThread(() -> showKeyboard(phoneField), 300);
+                phoneField.requestFocus();
+                phoneField.setSelection(phoneField.length());
+            }
         }
 
         private String countryCodeForHint;
@@ -2818,6 +3010,14 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         @Override
         public void onNextPressed(String code) {
+            if (activityMode == MODE_LOGIN && iosPhoneController != null) {
+                iosPhoneController.nextPressed();
+                return;
+            }
+            androidOnNextPressed(code);
+        }
+
+        private void androidOnNextPressed(String code) {
             if (getParentActivity() == null || nextPressed || isRequestingFirebaseSms) {
                 return;
             }
@@ -3223,6 +3423,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private boolean requestingPhoneNumberHint;
 
         private void fillNumberInternal(String number){
+            if (activityMode == MODE_LOGIN && iosPhoneController != null && !TextUtils.isEmpty(number)) {
+                iosPhoneController.getNode().phoneAndCountryNode.phoneInputNode.setNumber("+" + number);
+                iosPhoneController.activateInput();
+            }
             codeField.setAlpha(0);
             phoneField.setAlpha(0);
 
@@ -3348,6 +3552,12 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             super.onShow();
             if (syncContactsBox != null) {
                 syncContactsBox.setChecked(syncContacts, false);
+            }
+            if (activityMode == MODE_LOGIN && iosPhoneController != null) {
+                if (currentViewNum == VIEW_PHONE_INPUT) {
+                    iosPhoneController.activateInput();
+                }
+                return;
             }
             AndroidUtilities.runOnUIThread(() -> {
                 if (phoneField != null) {
@@ -3627,6 +3837,20 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
         @Override
         public void saveStateParams(Bundle bundle) {
+            if (activityMode == MODE_LOGIN && iosPhoneController != null) {
+                PhoneInputNode.CountryNameAndNumber cn = iosPhoneController.getNode().getCodeAndNumber();
+                if (cn.code != null) {
+                    bundle.putInt("ios_phone_code", cn.code);
+                    codeField.setText(String.valueOf(cn.code));
+                }
+                if (cn.countryName != null) {
+                    bundle.putString("ios_phone_country", cn.countryName);
+                }
+                bundle.putString("ios_phone_number", cn.number != null ? cn.number : "");
+                if (cn.number != null) {
+                    phoneField.setText(cn.number);
+                }
+            }
             String code = codeField.getText().toString();
             if (code.length() != 0) {
                 bundle.putString("phoneview_code", code);
@@ -3646,6 +3870,11 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             String phone = bundle.getString("phoneview_phone");
             if (phone != null) {
                 phoneField.setText(phone);
+            }
+            if (activityMode == MODE_LOGIN && iosPhoneController != null && bundle.containsKey("ios_phone_code")) {
+                iosPhoneController.updateData(bundle.getInt("ios_phone_code", 1),
+                        bundle.getString("ios_phone_country"),
+                        bundle.getString("ios_phone_number", ""));
             }
         }
 
@@ -8633,6 +8862,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     startMessagingButton.setVisibility(View.VISIBLE);
                     ThemeBind.backgroundColor(fragmentView, Theme.key_windowBackgroundWhite);
                     floatingButton.setButtonVisible(true, false);
+                    if (iosPhoneController != null && activityMode == MODE_LOGIN && currentViewNum == VIEW_PHONE_INPUT) {
+                        applyIosPhoneEntryPage();
+                    }
 
                     FrameLayout frameLayout = (FrameLayout) fragmentView;
                     frameLayout.removeView(transformButton);
@@ -9415,6 +9647,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private void showProxyButton(boolean show, boolean animated) {
+        if (show && activityMode == MODE_LOGIN && currentViewNum == VIEW_PHONE_INPUT && iosPhoneController != null) {
+            return;
+        }
         if (show == proxyButtonVisible) {
             return;
         }
