@@ -63,6 +63,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
+          # gradle-wrapper.jar for Gradle 9.4.1 is newer than this action's allow-list
+          validate-wrappers: false
 
       - name: Install Android SDK packages (platform 37, build-tools 36, NDK 29, CMake 4.0.3)
         run: |
