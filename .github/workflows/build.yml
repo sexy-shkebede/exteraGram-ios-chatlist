@@ -1,0 +1,150 @@
+name: Build exteraGram (iOS 13.5 chat-list design)
+
+on:
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: 'Flavor (lite = no Python/plugins, full = with Python/plugins)'
+        type: choice
+        options: [lite, full]
+        default: full
+      abi:
+        description: 'ABI variant'
+        type: choice
+        options: [arm64, afat, arm]
+        default: afat
+      build_type:
+        description: 'Build type'
+        type: choice
+        options: [release, debug]
+        default: release
+      with_placeholder_keys:
+        description: 'Build even if Telegram API secrets are not set (app will NOT connect to Telegram)'
+        type: boolean
+        default: false
+  push:
+    branches: [main, ios-chatlist]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      GRADLE_OPTS: -Dorg.gradle.daemon=false
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3.11 (full flavor)
+        if: ${{ github.event.inputs.flavor != 'lite' }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Install Android SDK packages (platform 37, build-tools 36, NDK 29, CMake 4.0.3)
+        run: |
+          SDKMANAGER="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER="$(command -v sdkmanager)"; fi
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "ndk;29.0.14206865" "cmake;4.0.3" > /dev/null
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          if [ -n "${pythonLocation:-}" ]; then
+            echo "python.build=$pythonLocation/bin/python3.11" >> local.properties
+          fi
+          # runner has less RAM than the 8 GB set in the repo; keep the daemon small
+          sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8 -XX:+UseParallelGC/' gradle.properties
+          cat local.properties
+          grep -n 'jvmargs\|parallel' gradle.properties
+
+      - name: Write API_KEYS and signing keystore from secrets
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          APP_HASH: ${{ secrets.APP_HASH }}
+          MAPS_V2_API: ${{ secrets.MAPS_V2_API }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_STORE_PASSWORD: ${{ secrets.SIGNING_KEY_STORE_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          PLACEHOLDER_OK: ${{ github.event.inputs.with_placeholder_keys == 'true' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          SIGNING_KEY_ALIAS="${SIGNING_KEY_ALIAS:-extera}"
+          SIGNING_KEY_PASSWORD="${SIGNING_KEY_PASSWORD:-extera123}"
+          SIGNING_KEY_STORE_PASSWORD="${SIGNING_KEY_STORE_PASSWORD:-extera123}"
+          if [ -z "$APP_ID" ] || [ -z "$APP_HASH" ]; then
+            if [ "$PLACEHOLDER_OK" != "true" ] && [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+              echo "::error::Repository secrets APP_ID / APP_HASH are not set. Get them at https://my.telegram.org (API development tools), add secrets APP_ID, APP_HASH, MAPS_V2_API, SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD, SIGNING_KEY_STORE_PASSWORD, KEYSTORE_BASE64, or re-run with with_placeholder_keys=true."
+              exit 1
+            fi
+            APP_ID="123456"
+            APP_HASH="0123456789abcdef0123456789abcdef"
+            MAPS_V2_API="placeholder-maps-key"
+          fi
+          printf 'APP_ID = %s\nAPP_HASH = "%s"\nMAPS_V2_API = %s\n\nSIGNING_KEY_PASSWORD = %s\nSIGNING_KEY_ALIAS = %s\nSIGNING_KEY_STORE_PASSWORD = %s\n' \
+            "$APP_ID" "$APP_HASH" "$MAPS_V2_API" "$SIGNING_KEY_PASSWORD" "$SIGNING_KEY_ALIAS" "$SIGNING_KEY_STORE_PASSWORD" > API_KEYS
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > TMessagesProj/config/exteraGram.jks
+          elif [ -f "ci/exteraGram-ci.jks" ]; then
+            cp ci/exteraGram-ci.jks TMessagesProj/config/exteraGram.jks
+          else
+            keytool -genkeypair -keystore TMessagesProj/config/exteraGram.jks -storepass "$SIGNING_KEY_STORE_PASSWORD" -keypass "$SIGNING_KEY_PASSWORD" -alias "$SIGNING_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=exteraGram, OU=Dev, O=Dev, L=Dev, ST=Dev, C=US" > /dev/null
+          fi
+          ls -la TMessagesProj/config/exteraGram.jks
+
+      - name: Build APK
+        id: gradle
+        run: |
+          FLAVOR="${{ github.event.inputs.flavor }}"; FLAVOR="${FLAVOR:-full}"
+          ABI="${{ github.event.inputs.abi }}"; ABI="${ABI:-afat}"
+          TYPE="${{ github.event.inputs.build_type }}"; TYPE="${TYPE:-release}"
+          case "$ABI" in arm64) ABI_NAME="Arm64" ;; afat) ABI_NAME="Afat" ;; arm) ABI_NAME="Arm" ;; esac
+          case "$TYPE" in debug) TYPE_NAME="Debug" ;; *) TYPE_NAME="Release" ;; esac
+          TASK=":TMessagesProj:assemble${FLAVOR^}${ABI_NAME}${TYPE_NAME}"
+          echo "Running ./gradlew $TASK"
+          chmod +x gradlew
+          ./gradlew "$TASK" --console=plain --stacktrace
+          mkdir -p apk
+          find TMessagesProj/build/outputs/apk -name '*.apk' -exec cp {} apk/ \;
+          ls -la apk
+          echo "task=$TASK" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: exteraGram-${{ github.event.inputs.flavor || 'full' }}-${{ github.event.inputs.abi || 'afat' }}-${{ github.event.inputs.build_type || 'release' }}-apk
+          path: apk/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            **/build/reports/**
+          if-no-files-found: ignore
+          retention-days: 7
