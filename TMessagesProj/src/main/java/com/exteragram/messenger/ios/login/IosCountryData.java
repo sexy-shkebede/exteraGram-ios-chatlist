@@ -195,6 +195,7 @@ public final class IosCountryData {
 
     /** lookupCountryNameById(_:strings:) L211-223 (en-US locale). */
     public static String lookupCountryNameById(String id) {
+        ensureLoaded();
         for (Country country : countryCodes) {
             if (id.equals(country.id)) {
                 String name = Locale.US.getDisplayCountry(new Locale("", id));
@@ -206,6 +207,7 @@ public final class IosCountryData {
 
     /** lookupCountryById(_:) L225-227. */
     public static Country lookupCountryById(String id) {
+        ensureLoaded();
         for (Country country : countryCodes) {
             if (id.equals(country.id)) {
                 return country;
@@ -229,6 +231,7 @@ public final class IosCountryData {
 
     /** lookupCountryIdByNumber(_:preferredCountries:) L229-264. */
     public static CountryAndCode lookupCountryIdByNumber(String number, Map<String, String> preferredCountries) {
+        ensureLoaded();
         String digits = removePlus(number);
         List<CountryAndCode> results = null;
 
@@ -275,6 +278,7 @@ public final class IosCountryData {
 
     /** lookupCountryIdByCode(_:) L266-275. */
     public static String lookupCountryIdByCode(int code) {
+        ensureLoaded();
         String target = String.valueOf(code);
         for (Country country : countryCodes) {
             for (CountryCode countryCode : country.countryCodes) {
@@ -311,6 +315,7 @@ public final class IosCountryData {
 
     /** defaultCountryCode() L297-312. */
     public static int defaultCountryCode() {
+        ensureLoaded();
         String countryId = Locale.getDefault().getCountry().toUpperCase(Locale.US);
         int countryCode = 1;
         for (Map.Entry<Integer, String[]> entry : countryCodeToIdAndName.entrySet()) {

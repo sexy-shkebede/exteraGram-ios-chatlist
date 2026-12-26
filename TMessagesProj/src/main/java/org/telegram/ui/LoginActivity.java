@@ -1392,21 +1392,29 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             return;
         }
         int width = sizeNotifierFrameLayout.getWidth();
-        int height = sizeNotifierFrameLayout.getHeight();
+        int containerHeight = sizeNotifierFrameLayout.getHeight();
         if (node.getWidth() > 0) {
             width = node.getWidth();
         }
         if (node.getHeight() > 0) {
-            height = node.getHeight();
+            containerHeight = node.getHeight();
         }
-        if (width <= 0 || height <= 0) {
+        if (width <= 0 || containerHeight <= 0) {
             return;
         }
+        // The window uses adjustResize: while the IME is up the content root is already shortened to the
+        // IME's top edge, so the bottom inset has to be measured against the full display height instead of
+        // subtracting measureKeyboardHeight() from an already-resized container.
+        int fullHeight = Math.max(AndroidUtilities.displaySize.y, containerHeight);
         int topInset = AndroidUtilities.isTablet() ? 0 : AndroidUtilities.statusBarHeight;
-        int keyboardHeight = sizeNotifierFrameLayout.measureKeyboardHeight();
-        float bottomInset = Math.max(keyboardHeight, AndroidUtilities.navigationBarHeight);
+        float bottomInset;
+        if (containerHeight < fullHeight - AndroidUtilities.dp(80)) {
+            bottomInset = fullHeight - containerHeight;
+        } else {
+            bottomInset = Math.max(sizeNotifierFrameLayout.measureKeyboardHeight(), AndroidUtilities.navigationBarHeight);
+        }
         float navigationBarHeightPx = topInset + AndroidUtilities.dpf2(56.0f);
-        node.containerLayoutUpdated(width, height, topInset, navigationBarHeightPx, bottomInset);
+        node.containerLayoutUpdated(width, fullHeight, topInset, navigationBarHeightPx, bottomInset);
     }
 
     private void showDoneButton(boolean show, boolean animated) {
