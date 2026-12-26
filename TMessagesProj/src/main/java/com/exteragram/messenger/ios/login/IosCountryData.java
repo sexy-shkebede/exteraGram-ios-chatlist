@@ -133,7 +133,7 @@ public final class IosCountryData {
                 if (parsedCode == null) {
                     continue;
                 }
-                String localizedName = locale.getDisplayCountry(new Locale("", countryId));
+                String localizedName = new Locale("", countryId).getDisplayCountry(Locale.US);
                 if (localizedName == null || localizedName.isEmpty()) {
                     localizedName = countryNameFromList;
                 }
@@ -198,7 +198,7 @@ public final class IosCountryData {
         ensureLoaded();
         for (Country country : countryCodes) {
             if (id.equals(country.id)) {
-                String name = Locale.US.getDisplayCountry(new Locale("", id));
+                String name = new Locale("", id).getDisplayCountry(Locale.US);
                 return name != null && !name.isEmpty() ? name : country.name;
             }
         }

@@ -128,8 +128,14 @@ public final class PhoneAndCountryNode extends FrameLayout {
             super.onLayout(changed, l, t, r, b);
             // contentEdgeInsets = (top: 0, left: 24 + 16, bottom: 10, right: 0), alignment .left
             int x = AndroidUtilities.dp2(INSET + 16.0f);
-            int width = (r - l) - x;
-            int height = (b - t) - AndroidUtilities.dp2(10.0f);
+            int width = Math.max(0, (r - l) - x);
+            int height = Math.max(0, (b - t) - AndroidUtilities.dp2(10.0f));
+            // titleView is added with LayoutParams(0, 0), so FrameLayout measured it at zero width and
+            // the internal Layout kept truncating the text to an ellipsis. Re-measure at the actual
+            // title frame before laying it out.
+            titleView.measure(
+                    MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY));
             titleView.layout(x, 0, x + width, height);
         }
 
