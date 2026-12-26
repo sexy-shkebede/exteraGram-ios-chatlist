@@ -240,27 +240,26 @@ public final class PhoneAndCountryNode extends FrameLayout {
                 // handled
             } else {
                 Integer parsedCode = parseIntOrNull(code);
+                String countryNameFromList = null;
                 if (parsedCode != null && name != null) {
-                    IosCountryData.CountryCodeAndId key = new IosCountryData.CountryCodeAndId(parsedCode, name);
-                    String countryNameFromList = IosCountryData.countryCodeAndIdToName.get(key);
-                    if (countryNameFromList != null) {
-                        setCountryButtonTitle(name, resolveCountryName(name, countryNameFromList));
+                    countryNameFromList = IosCountryData.countryCodeAndIdToName.get(
+                            new IosCountryData.CountryCodeAndId(parsedCode, name));
+                }
+                if (countryNameFromList != null) {
+                    setCountryButtonTitle(name, resolveCountryName(name, countryNameFromList));
+                    hasCountry = true;
+                    setPlainPlaceholderIfNeeded();
+                } else {
+                    // Swift L166-176: valid code with matching countries list, localized name lookup.
+                    String[] idAndName = parsedCode != null ? IosCountryData.countryCodeToIdAndName.get(parsedCode) : null;
+                    if (idAndName != null) {
+                        setCountryButtonTitle(idAndName[0], resolveCountryName(idAndName[0], idAndName[1]));
                         hasCountry = true;
                         setPlainPlaceholderIfNeeded();
                     } else {
-                        // Swift L166-176: valid code with matching name list, localized name lookup.
-                        String[] idAndName = IosCountryData.countryCodeToIdAndName.get(parsedCode);
-                        if (idAndName != null) {
-                            setCountryButtonTitle(idAndName[0], resolveCountryName(idAndName[0], idAndName[1]));
-                            hasCountry = true;
-                            setPlainPlaceholderIfNeeded();
-                        } else {
-                            // Swift L177-179: no country name found; title/mask untouched.
-                            hasCountry = false;
-                        }
+                        // Swift L177-181: no country name found; title Select Country, mask nil, plain placeholder.
+                        clearCountry();
                     }
-                } else {
-                    clearCountry();
                 }
             }
             if (!hasCountry) {

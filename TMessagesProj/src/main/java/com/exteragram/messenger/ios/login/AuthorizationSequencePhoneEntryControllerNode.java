@@ -148,12 +148,7 @@ public final class AuthorizationSequencePhoneEntryControllerNode extends FrameLa
             }
         };
 
-        // Swift L199-207: customFormatter resolves the country prefix via lookupCountryIdByNumber,
-        // then phoneInputNode.number = "+1" initializes the country code field and country button.
-        phoneAndCountryNode.phoneInputNode.customFormatter = number -> {
-            IosCountryData.CountryAndCode found = IosCountryData.lookupCountryIdByNumber(number, null);
-            return found != null ? found.code.code : null;
-        };
+        // Swift L207: phoneInputNode.number = "+1" initializes the country code field and country button.
         phoneAndCountryNode.phoneInputNode.setNumber("+1");
 
         // updateCountryCode() L577-580: initial country selection from +1.

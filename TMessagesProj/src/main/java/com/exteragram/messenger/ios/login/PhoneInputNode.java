@@ -118,7 +118,13 @@ public final class PhoneInputNode extends FrameLayout {
         InputFilter filter = new InputFilter() {
             @Override
             public CharSequence filter(CharSequence source, int start, int end, Spanned dest, int dstart, int dend) {
-                if (!enableEditing || inUpdate) {
+                // Programmatic updates (setFieldText during updateNumber) are not subject to the delegate:
+                // in iOS shouldChangeCharactersIn is only called for user edits, while Android runs InputFilter
+                // for setText() as well, so they must pass through untouched here.
+                if (inUpdate) {
+                    return null;
+                }
+                if (!enableEditing) {
                     return "";
                 }
                 CharSequence replacement = source.subSequence(start, end);
