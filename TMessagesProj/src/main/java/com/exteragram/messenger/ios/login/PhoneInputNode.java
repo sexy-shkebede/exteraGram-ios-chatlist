@@ -74,6 +74,7 @@ public final class PhoneInputNode extends FrameLayout {
     /** Draws the iOS placeholderNode: masked number with transparent typed prefix, or plain placeholder. */
     private final class MaskPlaceholderView extends View {
         private final Paint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint clearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private CharSequence content = "";
 
         MaskPlaceholderView(Context context) {
@@ -82,6 +83,8 @@ public final class PhoneInputNode extends FrameLayout {
             textPaint.setTypeface(IosLoginFont.regular());
             textPaint.setTextSize(AndroidUtilities.dpf2(fontSize));
             textPaint.setFontFeatureSettings("tnum");
+            textPaint.setColor(theme.itemPlaceholderTextColor);
+            clearPaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
             IosLoginFont.applyKern(textPaint, fontSize, 1.6f);
         }
 
@@ -97,8 +100,33 @@ public final class PhoneInputNode extends FrameLayout {
             if (content == null || content.length() == 0) {
                 return;
             }
-            canvas.drawText(content, 0, content.length(), 0,
-                    -textPaint.getFontMetrics().ascent, textPaint);
+            // Canvas.drawText(CharSequence, ...) ignores spans, so the transparent typed prefix from
+            // updatePlaceholder() would be painted again on top of the EditText text. Align the
+            // baseline with numberField and erase the transparent prefix inside a layer.
+            float y = numberField.getBaseline() > 0
+                    ? numberField.getBaseline()
+                    : getHeight() / 2.0f - (textPaint.getFontMetrics().ascent + textPaint.getFontMetrics().descent) / 2.0f;
+            if (content instanceof Spanned) {
+                Spanned spanned = (Spanned) content;
+                int transparentEnd = 0;
+                ForegroundColorSpan[] spans = spanned.getSpans(0, spanned.length(), ForegroundColorSpan.class);
+                for (ForegroundColorSpan span : spans) {
+                    if (spanned.getSpanStart(span) == 0 && span.getForegroundColor() == Color.TRANSPARENT) {
+                        transparentEnd = Math.max(transparentEnd, spanned.getSpanEnd(span));
+                    }
+                }
+                if (transparentEnd > 0) {
+                    canvas.saveLayer(0, 0, getWidth(), getHeight(), null);
+                    canvas.drawText(spanned, 0, spanned.length(), 0, y, textPaint);
+                    clearPaint.set(textPaint);
+                    clearPaint.setColor(Color.TRANSPARENT);
+                    clearPaint.setXfermode(new android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR));
+                    canvas.drawText(spanned, 0, transparentEnd, 0, y, clearPaint);
+                    canvas.restore();
+                    return;
+                }
+            }
+            canvas.drawText(content, 0, content.length(), 0, y, textPaint);
         }
     }
 

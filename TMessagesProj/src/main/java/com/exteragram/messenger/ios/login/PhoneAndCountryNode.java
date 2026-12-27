@@ -378,8 +378,10 @@ public final class PhoneAndCountryNode extends FrameLayout {
                 countryCodeX - unionMinX, 0, AndroidUtilities.dpf2(71.0f), rowH);
         layoutChild(phoneInputNode.numberField,
                 numberX - unionMinX, 0, numberW, rowH);
+        // The placeholder carries the masked zeros (typed prefix transparent), so it must share the
+        // numberField's frame and baseline to overlap the typed digits exactly.
         layoutChild(phoneInputNode.placeholderNode,
-                numberX - unionMinX, AndroidUtilities.dpf2(17.0f - pixel), numberW, rowH);
+                numberX - unionMinX, 0, numberW, rowH);
     }
 
     private static void layoutChild(View view, float x, float y, float w, float h) {
